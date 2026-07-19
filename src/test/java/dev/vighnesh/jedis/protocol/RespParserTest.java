@@ -125,12 +125,6 @@ class RespParserTest {
 
         assertThrows(ProtocolException.class, () -> {
             RespParser parser = new RespParser();
-            feed(parser, "hello\r\n".getBytes(StandardCharsets.US_ASCII));
-            parser.poll();
-        }, "missing * prefix");
-
-        assertThrows(ProtocolException.class, () -> {
-            RespParser parser = new RespParser();
             feed(parser, "*1\r\n$-1\r\n".getBytes(StandardCharsets.US_ASCII));
             parser.poll();
         }, "negative bulk length");
@@ -153,6 +147,37 @@ class RespParserTest {
         RespParser parser = new RespParser();
         feed(parser, "*99999999999999999999\r\n".getBytes(StandardCharsets.US_ASCII));
         assertThrows(ProtocolException.class, parser::poll);
+    }
+
+    @Test
+    void inlineCommands() {
+        RespParser parser = new RespParser();
+        feed(parser, "PING\r\n".getBytes(StandardCharsets.US_ASCII));
+        assertCommand(parser.poll(), "PING");
+
+        feed(parser, "SET  foo   bar\n".getBytes(StandardCharsets.US_ASCII));
+        assertCommand(parser.poll(), "SET", "foo", "bar");
+
+        // Blank line: complete but empty; the dispatcher ignores it.
+        feed(parser, "\r\n".getBytes(StandardCharsets.US_ASCII));
+        List<byte[]> blank = parser.poll();
+        assertNotNull(blank);
+        assertTrue(blank.isEmpty());
+
+        // No newline yet: incomplete.
+        feed(parser, "GET fo".getBytes(StandardCharsets.US_ASCII));
+        assertNull(parser.poll());
+        feed(parser, "o\n".getBytes(StandardCharsets.US_ASCII));
+        assertCommand(parser.poll(), "GET", "foo");
+    }
+
+    @Test
+    void inlineThenRespArrayOnSameConnection() {
+        RespParser parser = new RespParser();
+        feed(parser, "PING\r\n*1\r\n$4\r\nPING\r\n".getBytes(StandardCharsets.US_ASCII));
+        assertCommand(parser.poll(), "PING");
+        assertCommand(parser.poll(), "PING");
+        assertNull(parser.poll());
     }
 
     @Test

@@ -30,7 +30,7 @@ public final class CommandRegistry {
         String name = Bytes.asciiUpper(args.get(0));
         Entry entry = commands.get(name);
         if (entry == null) {
-            out.error("ERR unknown command '" + name.toLowerCase(Locale.ROOT) + "'");
+            out.error(unknownCommand(args));
             return;
         }
         int arity = entry.arity();
@@ -44,5 +44,25 @@ public final class CommandRegistry {
         } catch (CommandException e) {
             out.error(e.getMessage());
         }
+    }
+
+    /** Redis's exact unknown-command shape: echoes the name and the first args back. */
+    private static String unknownCommand(List<byte[]> args) {
+        StringBuilder msg = new StringBuilder("ERR unknown command '")
+                .append(ascii(args.get(0)))
+                .append("', with args beginning with: ");
+        for (int i = 1; i < Math.min(args.size(), 20); i++) {
+            msg.append('\'').append(ascii(args.get(i))).append("', ");
+        }
+        return msg.toString();
+    }
+
+    private static String ascii(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length);
+        for (byte b : bytes) {
+            char c = (char) (b & 0xFF);
+            sb.append(c >= 32 && c < 127 ? c : '?');
+        }
+        return sb.toString();
     }
 }

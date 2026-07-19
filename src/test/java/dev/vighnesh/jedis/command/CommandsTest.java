@@ -51,7 +51,9 @@ class CommandsTest {
 
     @Test
     void unknownCommandAndArity() {
-        assertEquals("-ERR unknown command 'wat'\r\n", run("WAT"));
+        assertEquals("-ERR unknown command 'WAT', with args beginning with: \r\n", run("WAT"));
+        assertEquals("-ERR unknown command 'WAT', with args beginning with: 'a', 'b', \r\n",
+                run("WAT a b"));
         assertEquals("-ERR wrong number of arguments for 'get' command\r\n", run("GET"));
         assertEquals("-ERR wrong number of arguments for 'echo' command\r\n", run("ECHO a b"));
     }

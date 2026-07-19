@@ -20,6 +20,7 @@ public final class RespParser {
     private static final int MAX_ARRAY_ELEMENTS = 1024 * 1024;
     private static final long MAX_BULK_LENGTH = 512L * 1024 * 1024;
     private static final int MAX_NUMBER_LINE = 32;
+    private static final int MAX_INLINE = 64 * 1024;
     private static final int COMPACT_THRESHOLD = 64 * 1024;
 
     private byte[] buf = new byte[16 * 1024];
@@ -59,6 +60,9 @@ public final class RespParser {
     }
 
     private List<byte[]> tryParseCommand() {
+        if (pos < len && buf[pos] != '*') {
+            return tryParseInline();
+        }
         long count = readNumberLine('*');
         if (count == INCOMPLETE) {
             return null;
@@ -86,6 +90,43 @@ public final class RespParser {
             pos += 2;
         }
         return args;
+    }
+
+    /**
+     * Inline commands: a bare line split on whitespace, the format telnet/nc
+     * users type. Redis supports this alongside RESP arrays; no quote handling.
+     */
+    private List<byte[]> tryParseInline() {
+        int newline = -1;
+        for (int i = pos; i < len; i++) {
+            if (buf[i] == '\n') {
+                newline = i;
+                break;
+            }
+        }
+        if (newline == -1) {
+            if (len - pos > MAX_INLINE) {
+                throw new ProtocolException("Protocol error: too big inline request");
+            }
+            return null;
+        }
+        int end = newline > pos && buf[newline - 1] == '\r' ? newline - 1 : newline;
+        List<byte[]> args = new ArrayList<>();
+        int i = pos;
+        while (i < end) {
+            while (i < end && (buf[i] == ' ' || buf[i] == '\t')) {
+                i++;
+            }
+            int tokenStart = i;
+            while (i < end && buf[i] != ' ' && buf[i] != '\t') {
+                i++;
+            }
+            if (i > tokenStart) {
+                args.add(Arrays.copyOfRange(buf, tokenStart, i));
+            }
+        }
+        pos = newline + 1;
+        return args; // empty on a blank line; the dispatcher ignores it
     }
 
     private static final long INCOMPLETE = Long.MIN_VALUE;
