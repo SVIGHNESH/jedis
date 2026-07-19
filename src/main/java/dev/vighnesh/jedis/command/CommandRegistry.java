@@ -1,6 +1,7 @@
 package dev.vighnesh.jedis.command;
 
 import dev.vighnesh.jedis.protocol.RespWriter;
+import dev.vighnesh.jedis.util.Bytes;
 
 import java.util.HashMap;
 import java.util.List;
@@ -26,7 +27,7 @@ public final class CommandRegistry {
         if (args.isEmpty()) {
             return;
         }
-        String name = asciiUpper(args.get(0));
+        String name = Bytes.asciiUpper(args.get(0));
         Entry entry = commands.get(name);
         if (entry == null) {
             out.error("ERR unknown command '" + name.toLowerCase(Locale.ROOT) + "'");
@@ -43,14 +44,5 @@ public final class CommandRegistry {
         } catch (CommandException e) {
             out.error(e.getMessage());
         }
-    }
-
-    private static String asciiUpper(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length);
-        for (byte b : bytes) {
-            char c = (char) (b & 0xFF);
-            sb.append(c >= 'a' && c <= 'z' ? (char) (c - 32) : c);
-        }
-        return sb.toString();
     }
 }

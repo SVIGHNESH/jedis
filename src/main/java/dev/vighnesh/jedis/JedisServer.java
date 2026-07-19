@@ -2,10 +2,15 @@ package dev.vighnesh.jedis;
 
 import dev.vighnesh.jedis.command.CommandRegistry;
 import dev.vighnesh.jedis.command.ConnectionCommands;
+import dev.vighnesh.jedis.command.KeyCommands;
+import dev.vighnesh.jedis.command.ServerCommands;
 import dev.vighnesh.jedis.command.ServerContext;
+import dev.vighnesh.jedis.command.StringCommands;
 import dev.vighnesh.jedis.protocol.ProtocolException;
 import dev.vighnesh.jedis.server.Connection;
 import dev.vighnesh.jedis.server.EventLoop;
+import dev.vighnesh.jedis.store.Store;
+import dev.vighnesh.jedis.util.Clock;
 
 import java.io.IOException;
 import java.util.List;
@@ -17,10 +22,17 @@ public final class JedisServer {
     private final EventLoop loop;
 
     public JedisServer(int port) {
+        Clock clock = Clock.monotonic();
+        Store store = new Store(clock);
         CommandRegistry registry = new CommandRegistry();
         ConnectionCommands.register(registry);
-        ServerContext ctx = new ServerContext();
-        this.loop = new EventLoop(port, (conn, data, len) -> onData(registry, ctx, conn, data, len), () -> { });
+        StringCommands.register(registry);
+        KeyCommands.register(registry);
+        ServerCommands.register(registry);
+        ServerContext ctx = new ServerContext(store, clock);
+        this.loop = new EventLoop(port,
+                (conn, data, len) -> onData(registry, ctx, conn, data, len),
+                store::activeExpireCycle);
     }
 
     /**
