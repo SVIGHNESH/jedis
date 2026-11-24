@@ -42,7 +42,8 @@ Nothing is ever decoded to `String` except command and option names, so any bina
 
 ## Running
 
-Java 25 and Maven are managed through [mise](https://mise.jdx.dev) (`mise.toml` is checked in).
+The Maven build targets Java 25; use JDK 25 or newer.
+Maven is managed through [mise](https://mise.jdx.dev) (`mise.toml` is checked in).
 
 ```sh
 mise install
@@ -72,6 +73,67 @@ Error messages match real Redis where practical (WRONGTYPE, arity errors, intege
 
 ## Benchmarks
 
+### Local measurements reported on 25 November 2026
+
+These results were collected by the project author and transcribed from terminal output.
+The warm-up is excluded; each reported result is the median of three measured runs.
+Latency values below are medians of the three per-run p50 values, not percentiles computed from pooled requests.
+
+- Commit: `2e11b1c27a691105b14d9335a4a2fe6729c17c6b`.
+- CPU: AMD Ryzen 5 5500U with Radeon Graphics; system memory: 14 GiB reported by `free -h`.
+- Reported runtime: OpenJDK Temurin `27.0.1.1+4`, from `mise exec -- java -version`.
+  This command reports the shell runtime; the running server JVM was not independently inspected.
+- Client: `redis-benchmark` resolves to `valkey-benchmark 9.1.2 (git:7f1dffed-dirty)`.
+- Target: `127.0.0.1:6380`, a single-threaded Jedis event loop, 50 concurrent clients and a 3-byte payload.
+- Requests per command per run: 100,000 without pipelining; 200,000 at pipeline depth 16.
+
+| Mode | Command | Median requests/sec | Median per-run p50 (ms) |
+| --- | --- | ---: | ---: |
+| No pipelining | SET | 36,010.08 | 0.711 |
+| No pipelining | GET | 42,698.55 | 0.607 |
+| No pipelining | INCR | 53,561.86 | 0.479 |
+| Pipeline 16 | SET | 524,934.38 | 0.791 |
+| Pipeline 16 | GET | 526,315.81 | 0.791 |
+
+#### Commands
+
+With Jedis running on port 6380, run one warm-up:
+
+```sh
+redis-benchmark -h 127.0.0.1 -p 6380 -t set,get -n 100000 -c 50 -d 3 -q
+```
+
+Then run each command three times:
+
+```sh
+redis-benchmark -h 127.0.0.1 -p 6380 -t set,get,incr -n 100000 -c 50 -d 3 -q
+redis-benchmark -h 127.0.0.1 -p 6380 -t set,get -n 200000 -c 50 -d 3 -P 16 -q
+```
+
+#### Individual runs
+
+Each cell contains requests/sec followed by p50 latency in milliseconds.
+
+| Mode / command | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| SET | 35,410.77 / 0.711 | 36,010.08 / 0.711 | 43,535.05 / 0.599 |
+| GET | 35,778.18 / 0.711 | 42,698.55 / 0.607 | 52,631.58 / 0.479 |
+| INCR | 35,765.38 / 0.711 | 53,879.31 / 0.479 | 53,561.86 / 0.479 |
+| SET P16 | 524,934.38 / 0.791 | 523,560.22 / 0.783 | 524,934.38 / 0.791 |
+| GET P16 | 526,315.81 / 0.791 | 530,504.00 / 0.783 | 514,138.81 / 0.791 |
+
+Warm-up: SET 34,758.43 requests/sec, GET 35,149.38 requests/sec; both reported p50 0.711 ms.
+
+Every benchmark command printed `WARNING: Could not fetch server CONFIG`.
+Jedis does not register a `CONFIG` handler, so the client cannot retrieve server configuration; the reported SET, GET and INCR workloads still completed.
+The connection check returned `PONG`.
+
+These are local small-payload measurements, not a production-capacity estimate or a Redis/Valkey server comparison.
+The non-pipelined runs increased substantially across repetitions; three runs and one warm-up do not establish steady-state performance.
+No throughput ratio to Redis or a controlled before/after speedup is claimed.
+
+### Earlier development-machine measurements
+
 Measured with `redis-benchmark` on the development machine (single event-loop thread, GraalVM CE 25):
 
 ```
@@ -85,7 +147,8 @@ redis-benchmark -p 6380 -t set,get -n 200000 -P 16 -q   (pipelined)
   GET: 280898 requests/sec, p50=1.44ms
 ```
 
-The 15x jump under pipelining shows where the unpipelined ceiling comes from: per-command syscall round-trips, not command execution.
+Pipelining produced higher throughput in this earlier run.
+The runtime and benchmark conditions differ from the measurements above, so these figures do not establish a version-to-version improvement.
 
 ## Testing
 
